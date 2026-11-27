@@ -1,5 +1,7 @@
 # MAYA Memory Lane
 
+> **Note:** MAYA Memory Lane is now **Kontinue**. The memory layer was renamed in November 2026. The library, the record format, and your files are unchanged.
+
 ### Keep the record. Find the context. Pick up where you left off.
 
 A local-first memory library for people and their AI agents. Save notes and
