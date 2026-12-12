@@ -155,6 +155,18 @@ test('resolveResume finds exact block_id', () => {
   assert.deepEqual(r.matches, [4]);
 });
 
+test('resolveResume finds explicitly named blocks within a natural request', () => {
+  const lib = loadLibrary(SAMPLE);
+  assert.deepEqual(resolveResume(lib, 'Please resume CB_SAMPLE_0004.').matches, [4]);
+  assert.deepEqual(resolveResume(lib, 'Continue from block 4, please.').matches, [4]);
+  assert.deepEqual(resolveResume(lib, 'Continue from block 4.').matches, [4]);
+  assert.deepEqual(resolveResume(lib, 'Compare cb_sample_0002 with cb_sample_0004.').matches, [2, 4]);
+  assert.equal(resolveResume(lib, 'resume cb_sample_00040').found, false);
+  assert.equal(resolveResume(lib, 'resume block 400').found, false);
+  assert.equal(resolveResume(lib, 'resume block 4.5').found, false);
+  assert.equal(resolveResume(lib, 'compare cb_sample_0004 and cb_missing_9999').found, false);
+});
+
 test('resolveResume matches the consolidated block', () => {
   const lib = loadLibrary(SAMPLE);
   const r = resolveResume(lib, 'cb_sample_consolidated_0001_0006');

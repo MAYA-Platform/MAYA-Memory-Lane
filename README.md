@@ -337,7 +337,7 @@ independently witnessed preregistration.
 | `GET /api/chain` | Recorded fingerprint and predecessor-link checks |
 | `GET /api/search?q=` | Search across block bodies (add `&rerank=jev` for intent re-ranking) |
 | `GET /api/answer?q=` | Ask a question, direct / synthesized / none (retrieval confidence gate) |
-| `GET /api/resume?phrase=` | Resolve a resume phrase |
+| `GET /api/resume?phrase=` | Resolve a resume phrase or a request containing explicit block IDs or block numbers |
 | `GET /api/jevstats` | JevRank process-lifetime attempts, failures, and partial cost estimate |
 | `GET /api/export` | Deterministic JSON export |
 | `POST /api/ingest` | Seal a new memory (auto fact extraction) |

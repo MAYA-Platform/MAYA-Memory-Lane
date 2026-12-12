@@ -182,6 +182,13 @@ test('GET /api/resume resolves a block id', async () => {
   assert.deepEqual(d.matches, [4]);
 });
 
+test('GET /api/resume resolves an explicit block in a request', async () => {
+  const r = await fetch(`${BASE}/api/resume?phrase=${encodeURIComponent('Please resume cb_sample_0004.')}`);
+  const d = await r.json();
+  assert.equal(d.found, true);
+  assert.deepEqual(d.matches, [4]);
+});
+
 test('GET /api/resume with unknown phrase returns not found', async () => {
   const r = await fetch(`${BASE}/api/resume?phrase=nope-123`);
   const d = await r.json();
