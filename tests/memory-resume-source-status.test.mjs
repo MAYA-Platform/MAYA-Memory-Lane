@@ -69,3 +69,11 @@ test('MCP recent and resume show statuses with a non-authenticity caveat', t => 
   assert.ok(resumed.includes('[manifest hash: mismatch]'));
   assert.match(resumed, /does not verify source truth, chain integrity, or manifest authenticity/);
 });
+
+test('CLI and MCP resolve explicit IDs in natural resume requests', t => {
+  const { root, blocks } = fixture(t);
+  const phrase = `Please resume ${blocks[0].block_id}.`;
+  assert.equal(cli(root, ['resume', phrase]).blocks[0].block_id, blocks[0].block_id);
+  const result = mcp(root, [{ name: 'ml_resume', arguments: { phrase } }]);
+  assert.ok(result[0].result.content[0].text.includes(blocks[0].block_id));
+});
