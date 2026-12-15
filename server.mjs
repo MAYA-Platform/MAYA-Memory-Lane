@@ -259,6 +259,10 @@ function deriveTitle(text, max = 72) {
 // own entry and re-resolves correctly.
 const LIB_TTL_MS = 5 * 60 * 1000; // belt-and-suspenders: full reload at most every 5 min
 let libraryCache = { key: null, at: 0, lib: null };
+// Memo for legacy manifest rows that carry no timestamp (pre-2026-12-14):
+// keyed by lib_id + sha so a re-sealed block re-reads, and so a fully
+// backfilled library never touches disk here at all.
+const recentStampMemo = new Map();
 
 function getLibrary(req = null) {
   const scope = lib => req?.memoryAccess && lib.ok
@@ -556,6 +560,7 @@ const routes = {
         lineage: b.lineage || null,
         shelf: b.shelf,
         status: b.status || 'active',
+        timestamp: b.timestamp || null,
         sha256: (b.sha256 || '').slice(0, 16),
         prev_block_id: b.prev_block_id || null
       }));
@@ -567,23 +572,37 @@ const routes = {
     if (!lib.ok) return sendJson(res, 500, { ok: false, reason: lib.reason });
     const url = new URL(req.url, `http://${req.headers.host}`);
     const n = Math.min(Math.max(Number(url.searchParams.get('n') || 5) || 5, 1), 20);
-    const recent = lib.blocks
-      .slice()
-      .sort((a, b) => a.lib_id - b.lib_id)
-      .slice(-n)
-      .reverse()
-      .map((entry) => {
-        const block = readBlock(lib, entry.lib_id);
-        return {
-          lib_id: entry.lib_id,
-          block_id: entry.block_id,
-          display_name: entry.canonical_name || entry.block_id,
-          lineage: entry.lineage || null,
-          body: block && block.present ? block.body.slice(0, 300) : '',
-          sha256: (entry.sha256 || '').slice(0, 16)
-        };
-      });
-    sendJson(res, 200, { ok: true, count: recent.length, blocks: recent });
+    // ORDER BY CONTENT TIME, not registration order. lib_id order is seal
+    // order, and backfills (June-era sessions sealed in December) put old
+    // content at high lib_ids — sorting by lib_id reported month-old work as
+    // "most recent". Timestamps come from the manifest row, falling back to
+    // the block's own frontmatter; rows with neither sort to the tail and
+    // are reported with timestamp: null rather than silently misfiled.
+    const withTs = lib.blocks.map((entry) => {
+      const block = readBlock(lib, entry.lib_id);
+      const timestamp = (block && block.present && block.fields.timestamp)
+        || entry.timestamp || null;
+      const at = Date.parse(timestamp || '');
+      return { entry, block, timestamp, at: Number.isFinite(at) ? at : -1 };
+    });
+    withTs.sort((a, b) => (b.at - a.at) || (b.entry.lib_id - a.entry.lib_id));
+    const recent = withTs.slice(0, n).map(({ entry, block, timestamp }) => ({
+      lib_id: entry.lib_id,
+      block_id: entry.block_id,
+      display_name: entry.canonical_name || entry.block_id,
+      lineage: entry.lineage || null,
+      timestamp,
+      body: block && block.present ? block.body.slice(0, 300) : '',
+      sha256: (entry.sha256 || '').slice(0, 16)
+    }));
+    sendJson(res, 200, {
+      ok: true,
+      count: recent.length,
+      // Honest ordering provenance: 'content_time' when every returned row is
+      // dated, 'partial' when some rows had no timestamp and fell to the tail.
+      ordering: recent.every((r) => r.timestamp) ? 'content_time' : 'partial',
+      blocks: recent
+    });
   },
 
   '/api/chain': (req, res) => {

@@ -16,7 +16,8 @@ import {
   parseBlockFile,
   tokenizeQuery,
   buildMatchExpression,
-  extractFactsSection
+  extractFactsSection,
+  appendBlock
 } from '../lib/memoryLaneCore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -330,5 +331,66 @@ test('search matches facts-only content via fact column', () => {
   // search for the fact-only term
   const r = search(lib, 'cobalt');
   assert.ok(r.count > 0, 'fact-column should surface cobalt even though body omits it');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// ---------- T1: block timestamps must be readable without opening files ----------
+
+test('loadLibrary surfaces the manifest timestamp on each block entry', () => {
+  // The bundled sample fixture predates the timestamp field, so build a small
+  // dated library here rather than asserting on a fixture this test does not own.
+  const tmp = fs.mkdtempSync(path.join(process.env.TEMP || '/tmp', 'ml-tssurf-'));
+  const shelf = path.join(tmp, 'shelves', 'shelf-001');
+  fs.mkdirSync(shelf, { recursive: true });
+  const ts = '2026-12-14T10:00:00.000Z';
+  const text = `---\nartifact_type: memory_block\nblock_id: cb_dated\ntimestamp: "${ts}"\n---\n\nBody.\n`;
+  const sha = sha256(text);
+  fs.writeFileSync(path.join(shelf, 'block-001.md'), text, 'utf8');
+  fs.writeFileSync(path.join(tmp, 'MANIFEST.json'), JSON.stringify({
+    version: 'v1', total_blocks: 1,
+    blocks: [{ lib_id: 1, block_id: 'cb_dated', shelf: 'shelf-001', sha256: sha,
+      timestamp: ts, prev_block_id: null, prev_sha256: null }]
+  }, null, 2), 'utf8');
+  const lib = loadLibrary(tmp);
+  assert.equal(lib.blocks[0].timestamp, ts,
+    'manifest timestamp is readable off the block entry, no file open needed');
+  assert.ok(Number.isFinite(Date.parse(lib.blocks[0].timestamp)));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('loadLibrary reports null (never invents) for legacy rows without a timestamp', () => {
+  const lib = loadLibrary(SAMPLE);
+  assert.ok(lib.blocks.every((b) => b.timestamp === null || typeof b.timestamp === 'string'),
+    'undated legacy rows surface as null, not as an invented date');
+});
+
+test('search hits carry the block timestamp', () => {
+  const lib = loadLibrary(SAMPLE);
+  const r = search(lib, 'records');
+  assert.ok(r.count > 0, 'sanity: query matches the sample library');
+  for (const m of r.matches) {
+    assert.ok('timestamp' in m, `match ${m.block_id} exposes a timestamp field`);
+    assert.ok(Number.isFinite(Date.parse(m.timestamp)),
+      `match ${m.block_id} timestamp parses (got ${m.timestamp})`);
+  }
+});
+
+test('appendBlock persists the timestamp on the manifest row', () => {
+  const tmp = fs.mkdtempSync(path.join(process.env.TEMP || '/tmp', 'ml-ts-'));
+  fs.writeFileSync(path.join(tmp, 'MANIFEST.json'), JSON.stringify({
+    library: 'ts-test', version: '1', schema_version: '1',
+    created: '2026-01-01T00:00:00Z', updated: 1, total_blocks: 0, total_shelves: 0,
+    volumes: [], shelves: [], blocks: []
+  }, null, 2));
+  const ts = '2026-12-14T10:00:00.000Z';
+  const res = appendBlock(tmp, { title: 'Dated block', body: 'body text', timestamp: ts });
+  assert.equal(res.ok, true);
+  const manifest = JSON.parse(fs.readFileSync(path.join(tmp, 'MANIFEST.json'), 'utf8'));
+  assert.equal(manifest.blocks.length, 1);
+  assert.equal(manifest.blocks[0].timestamp, ts,
+    'timestamp lands on the manifest row, not just the block file');
+  // ...and it round-trips through loadLibrary without a file read.
+  const loaded = loadLibrary(tmp);
+  assert.equal(loaded.blocks[0].timestamp, ts);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

@@ -176,7 +176,17 @@ async function handleToolCall(name, args) {
       }
       const matches = r.matches.slice(0, limit);
       checkCurrentAccess(lib);
-      const lines = matches.map((m) => `• ${m.block_id} — ${esc(m.excerpt.slice(0, 200))}${typeof m.jev_score === 'number' ? ` (jev ${m.jev_score.toFixed(2)})` : ''}`);
+      // Date each hit: a bare block_id tells the caller nothing about WHEN the
+      // memory is from, which is the difference between "we decided this last
+      // night" and "we decided this in June". Undated legacy rows show no date
+      // rather than a guessed one.
+      const day = (ts) => (ts && String(ts).slice(0, 10)) || null;
+      const lines = matches.map((m) => {
+        const d = day(m.timestamp);
+        const when = d ? `[${d}] ` : '';
+        const jev = typeof m.jev_score === 'number' ? ` (jev ${m.jev_score.toFixed(2)})` : '';
+        return `• ${when}${m.block_id} — ${esc(m.excerpt.slice(0, 200))}${jev}`;
+      });
       return { content: [{ type: 'text', text: `${matches.length} match(es) for "${q}":\n${lines.join('\n')}${jevNote}` }] };
     }
     case 'ml_answer': {
